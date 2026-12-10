@@ -23,37 +23,40 @@ public static void main(String[] args) {
 SpringApplication.run(StudentApplication.class, args);
 }
 
-@PostMapping
-public ResponseEntity<Student> addStudent(@RequestBody Student student) {
-return ResponseEntity.status(HttpStatus.CREATED)
-.body(repository.save(student));
-}
+    public record StudentRequest(String name, String course) {}
 
-@GetMapping
-public List<Student> getStudents() {
-return repository.findAll();
-}
+    @PostMapping
+    public ResponseEntity<Student> addStudent(@RequestBody StudentRequest request) {
+        Student student = new Student(request.name(), request.course());
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(repository.save(student));
+    }
 
-@GetMapping("/{id}")
-public ResponseEntity<Student> getStudentById(@PathVariable Long id) {
-return repository.findById(id)
-.map(ResponseEntity::ok)
-.orElse(ResponseEntity.notFound().build());
-}
+    @GetMapping
+    public List<Student> getStudents() {
+        return repository.findAll();
+    }
 
-@PutMapping("/{id}")
-public ResponseEntity<Student> updateStudent(
-@PathVariable Long id,
-@RequestBody Student details) {
+    @GetMapping("/{id}")
+    public ResponseEntity<Student> getStudentById(@PathVariable Long id) {
+        return repository.findById(id)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
 
-return repository.findById(id)
-.map(student -> {
-student.setName(details.getName());
-student.setCourse(details.getCourse());
- return ResponseEntity.ok(repository.save(student));
-})
-.orElse(ResponseEntity.notFound().build());
-}
+    @PutMapping("/{id}")
+    public ResponseEntity<Student> updateStudent(
+            @PathVariable Long id,
+            @RequestBody StudentRequest details) {
+
+        return repository.findById(id)
+                .map(student -> {
+                    student.setName(details.name());
+                    student.setCourse(details.course());
+                    return ResponseEntity.ok(repository.save(student));
+                })
+                .orElse(ResponseEntity.notFound().build());
+    }
 
 @DeleteMapping("/{id}")
 public ResponseEntity<Void> deleteStudent(@PathVariable Long id) {
@@ -78,7 +81,12 @@ private Long id;
 private String name;
 private String course;
 
-public Student() {}
+    public Student() {}
+
+    public Student(String name, String course) {
+        this.name = name;
+        this.course = course;
+    }
 
 public Long getId() {
 return id;
