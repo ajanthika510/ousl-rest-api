@@ -24,12 +24,28 @@ jobs:
           distribution: 'temurin'
           cache: maven
 
+      - name: Configure Maven Central Mirror
+        run: |
+          mkdir -p ~/.m2
+          cat << 'EOF' > ~/.m2/settings.xml
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>google-maven-central</id>
+                <name>GCS Maven Central mirror</name>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+                <mirrorOf>central</mirrorOf>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+
       - name: SonarCloud SAST Scan
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: >
-          mvn -B clean verify sonar:sonar
+          mvn -B clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
           -Dsonar.projectKey=ajanthika510_ousl-rest-api
           -Dsonar.organization=ajanthika510
           -Dsonar.host.url=https://sonarcloud.io
