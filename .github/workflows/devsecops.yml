@@ -3,14 +3,16 @@ name: AWS DevSecOps Pipeline
 on:
   push:
     branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+env:
+  ECR_REPOSITORY: ousl-student-api
 
 jobs:
-  build-and-secure:
+  build-test-sast:
+    name: Build, Test & SonarCloud SAST
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: ousl-project    # Routes all run steps into your subfolder
-
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -22,40 +24,59 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
+          cache: maven
 
-      - name: SonarCloud SAST Scan
+      - name: Build, Unit Test & SonarCloud SAST Scan
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: mvn verify sonar:sonar -Dsonar.projectKey=ousl-student-service || true
+        run: >
+          mvn -B clean verify org.sonarsource.scanner.maven:sonar-maven-plugin:sonar
+          -Dsonar.projectKey=ajanthika510_ousl-rest-api
+          -Dsonar.organization=ajanthika510
+          -Dsonar.host.url=https://sonarcloud.io
+          -Dsonar.qualitygate.wait=true
 
-      - name: Build Container
-        run: docker build -t ousl-student-api:${{ github.sha }} .
-
-      - name: Aqua Security Trivy Scan
-        uses: aquasecurity/trivy-action@v0.35.0
-        with:
-          image-ref: 'ousl-student-api:${{ github.sha }}'
-          format: 'table'
-          exit-code: '0'
-          severity: 'CRITICAL'
+  scan-and-push-ecr:
+    name: Docker Build, Trivy Scan & Push to ECR
+    needs: build-test-sast
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ${{ vars.AWS_REGION }}
+          aws-region: ${{ secrets.AWS_REGION }}
 
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
+      - name: Build Container Image
+        env:
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+        run: |
+          docker build -t "$ECR_REGISTRY/$ECR_REPOSITORY:${{ github.sha }}" .
+          docker tag "$ECR_REGISTRY/$ECR_REPOSITORY:${{ github.sha }}" "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
+
+      - name: Aqua Security Trivy Scan
+        uses: aquasecurity/trivy-action@v0.35.0
+        with:
+          image-ref: '${{ steps.login-ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}'
+          format: 'table'
+          exit-code: '1'
+          ignore-unfixed: true
+          vuln-type: 'os,library'
+          severity: 'CRITICAL'
+
       - name: Push Container Image to ECR
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
         run: |
-          docker tag ousl-student-api:${{ github.sha }} $ECR_REGISTRY/ousl-student-api:${{ github.sha }}
-          docker tag ousl-student-api:${{ github.sha }} $ECR_REGISTRY/ousl-student-api:latest
-          docker push $ECR_REGISTRY/ousl-student-api:${{ github.sha }}
-          docker push $ECR_REGISTRY/ousl-student-api:latest
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:${{ github.sha }}"
+          docker push "$ECR_REGISTRY/$ECR_REPOSITORY:latest"
